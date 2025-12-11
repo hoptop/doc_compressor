@@ -114,8 +114,6 @@ def compress_pdf(input_path: str, output_path: str, level: CompressionLevel) -> 
                         continue
                     
                     image_bytes = base_image["image"]
-                    width = base_image["width"]
-                    height = base_image["height"]
                     
                     # 使用 Pillow 打开并压缩图片
                     try:
@@ -153,19 +151,20 @@ def compress_pdf(input_path: str, output_path: str, level: CompressionLevel) -> 
                     if len(compressed_bytes) >= len(image_bytes):
                         continue
                     
-                    # 使用 PyMuPDF 的正确方式替换图片
-                    # 创建新的 pixmap
-                    new_pix = fitz.Pixmap(io.BytesIO(compressed_bytes))
-                    
-                    # 获取该图片在各页面上的位置并替换
-                    for pn in range(len(doc)):
-                        p = doc[pn]
-                        for img_info in p.get_images(full=True):
-                            if img_info[0] == xref:
-                                rects = p.get_image_rects(xref)
-                                for rect in rects:
-                                    # 删除原图片并插入新图片
-                                    p.insert_image(rect, pixmap=new_pix)
+                    # 创建临时文件保存压缩后的图片
+                    temp_img_path = tempfile.mktemp(suffix=".jpg")
+                    try:
+                        with open(temp_img_path, "wb") as f:
+                            f.write(compressed_bytes)
+                        
+                        # 使用 replace_image 方法替换图片（正确方式）
+                        doc.xref_set_key(xref, "Filter", "/DCTDecode")
+                        doc.xref_set_key(xref, "ColorSpace", "/DeviceRGB")
+                        doc.update_stream(xref, compressed_bytes)
+                        
+                    finally:
+                        if os.path.exists(temp_img_path):
+                            os.remove(temp_img_path)
                     
                 except Exception as e:
                     print(f"Warning: Failed to compress image xref={xref}: {e}")
