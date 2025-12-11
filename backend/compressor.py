@@ -135,12 +135,18 @@ def compress_pdf(input_path: str, output_path: str, level: CompressionLevel) -> 
                     elif img_pil.mode != "RGB":
                         img_pil = img_pil.convert("RGB")
                     
+                    # 记录原始尺寸
+                    orig_width, orig_height = img_pil.width, img_pil.height
+                    
                     # 按配置缩放图片
                     max_size = config["max_size"]
                     if img_pil.width > max_size or img_pil.height > max_size:
                         ratio = min(max_size / img_pil.width, max_size / img_pil.height)
                         new_size = (int(img_pil.width * ratio), int(img_pil.height * ratio))
                         img_pil = img_pil.resize(new_size, Image.Resampling.LANCZOS)
+                    
+                    # 获取压缩后的实际尺寸
+                    new_width, new_height = img_pil.width, img_pil.height
                     
                     # 压缩为 JPEG
                     output_buffer = io.BytesIO()
@@ -151,20 +157,13 @@ def compress_pdf(input_path: str, output_path: str, level: CompressionLevel) -> 
                     if len(compressed_bytes) >= len(image_bytes):
                         continue
                     
-                    # 创建临时文件保存压缩后的图片
-                    temp_img_path = tempfile.mktemp(suffix=".jpg")
-                    try:
-                        with open(temp_img_path, "wb") as f:
-                            f.write(compressed_bytes)
-                        
-                        # 使用 replace_image 方法替换图片（正确方式）
-                        doc.xref_set_key(xref, "Filter", "/DCTDecode")
-                        doc.xref_set_key(xref, "ColorSpace", "/DeviceRGB")
-                        doc.update_stream(xref, compressed_bytes)
-                        
-                    finally:
-                        if os.path.exists(temp_img_path):
-                            os.remove(temp_img_path)
+                    # 更新图片流和所有必要的元数据
+                    doc.xref_set_key(xref, "Filter", "/DCTDecode")
+                    doc.xref_set_key(xref, "ColorSpace", "/DeviceRGB")
+                    doc.xref_set_key(xref, "Width", str(new_width))
+                    doc.xref_set_key(xref, "Height", str(new_height))
+                    doc.xref_set_key(xref, "BitsPerComponent", "8")
+                    doc.update_stream(xref, compressed_bytes)
                     
                 except Exception as e:
                     print(f"Warning: Failed to compress image xref={xref}: {e}")
