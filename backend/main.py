@@ -21,7 +21,7 @@ from compressor import compress_document
 TEMP_DIR = Path(__file__).parent / "temp"
 FRONTEND_DIR = Path(__file__).parent.parent / "frontend"
 ALLOWED_EXTENSIONS = {".pdf", ".docx"}
-MAX_FILE_SIZE = 50 * 1024 * 1024  # 50MB
+MAX_FILE_SIZE = 200 * 1024 * 1024  # 200MB
 TASK_EXPIRE_MINUTES = 30
 
 # 确保临时目录存在

@@ -33,7 +33,7 @@ let statusPollInterval = null;
 
 // 允许的文件类型
 const ALLOWED_TYPES = ['.pdf', '.docx'];
-const MAX_SIZE = 50 * 1024 * 1024; // 50MB
+const MAX_SIZE = 200 * 1024 * 1024; // 200MB
 
 /**
  * 格式化文件大小
@@ -76,7 +76,7 @@ function validateFile(file) {
     }
     
     if (file.size > MAX_SIZE) {
-        showError('文件太大。最大支持 50MB。');
+        showError('文件太大。最大支持 200MB。');
         return false;
     }
     

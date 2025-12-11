@@ -81,7 +81,7 @@ doc_compressor/
 在 `main.py` 中可以调整以下配置:
 
 ```python
-MAX_FILE_SIZE = 50 * 1024 * 1024  # 最大文件大小 (50MB)
+MAX_FILE_SIZE = 200 * 1024 * 1024  # 最大文件大小 (200MB)
 TASK_EXPIRE_MINUTES = 30         # 任务过期时间 (30分钟)
 ```
 
@@ -98,7 +98,7 @@ COMPRESSION_LEVELS = {
 ## 注意事项
 
 - 上传的文件会在压缩完成后保留 30 分钟
-- 最大支持 50MB 的文件上传
+- 最大支持 200MB 的文件上传
 - 仅支持 `.pdf` 和 `.docx` 格式
 
 ## 许可证
