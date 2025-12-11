@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DocCompress - 智能文档压缩</title>
+    <link rel="stylesheet" href="style.css">
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@300;400;500;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+</head>
+<body>
+    <div class="background-pattern"></div>
+    
+    <div class="container">
+        <header class="header">
+            <div class="logo">
+                <svg class="logo-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                    <polyline points="14 2 14 8 20 8"></polyline>
+                    <path d="M12 18v-6"></path>
+                    <path d="M9 15l3 3 3-3"></path>
+                </svg>
+                <h1>DocCompress</h1>
+            </div>
+            <p class="tagline">智能压缩您的 PDF 和 Word 文档</p>
+        </header>
+
+        <main class="main-content">
+            <!-- 上传区域 -->
+            <section id="upload-section" class="upload-section">
+                <div id="drop-zone" class="drop-zone">
+                    <div class="drop-zone-content">
+                        <svg class="upload-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                            <polyline points="17 8 12 3 7 8"></polyline>
+                            <line x1="12" y1="3" x2="12" y2="15"></line>
+                        </svg>
+                        <h2>拖拽文件到这里</h2>
+                        <p>或者点击选择文件</p>
+                        <span class="file-types">支持 PDF、DOCX 格式，最大 50MB</span>
+                    </div>
+                    <input type="file" id="file-input" accept=".pdf,.docx" hidden>
+                </div>
+                
+                <div id="file-info" class="file-info hidden">
+                    <div class="file-icon">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                            <polyline points="14 2 14 8 20 8"></polyline>
+                        </svg>
+                    </div>
+                    <div class="file-details">
+                        <span id="file-name" class="file-name">document.pdf</span>
+                        <span id="file-size" class="file-size">2.5 MB</span>
+                    </div>
+                    <button id="remove-file" class="remove-file" title="移除文件">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <line x1="18" y1="6" x2="6" y2="18"></line>
+                            <line x1="6" y1="6" x2="18" y2="18"></line>
+                        </svg>
+                    </button>
+                </div>
+
+                <button id="upload-btn" class="upload-btn hidden">
+                    <span>开始压缩</span>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M5 12h14"></path>
+                        <path d="M12 5l7 7-7 7"></path>
+                    </svg>
+                </button>
+            </section>
+
+            <!-- 处理中状态 -->
+            <section id="processing-section" class="processing-section hidden">
+                <div class="processing-animation">
+                    <div class="spinner"></div>
+                </div>
+                <h2>正在压缩文档</h2>
+                <p id="processing-filename">document.pdf</p>
+                <div class="progress-bar">
+                    <div id="progress-fill" class="progress-fill" style="width: 0%"></div>
+                </div>
+                <span id="progress-text" class="progress-text">准备中...</span>
+            </section>
+
+            <!-- 结果区域 -->
+            <section id="result-section" class="result-section hidden">
+                <div class="result-header">
+                    <svg class="success-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path>
+                        <polyline points="22 4 12 14.01 9 11.01"></polyline>
+                    </svg>
+                    <h2>压缩完成</h2>
+                </div>
+                
+                <div class="original-info">
+                    <span>原始文件：</span>
+                    <strong id="result-original-name">document.pdf</strong>
+                    <span id="result-original-size" class="original-size">10.5 MB</span>
+                </div>
+
+                <div class="download-cards">
+                    <!-- 极致压缩 -->
+                    <div class="download-card extreme" data-level="extreme">
+                        <div class="card-header">
+                            <span class="level-badge">极致</span>
+                            <span class="level-desc">最小体积</span>
+                        </div>
+                        <div class="card-stats">
+                            <span id="extreme-size" class="compressed-size">--</span>
+                            <span id="extreme-reduction" class="reduction">减少 --%</span>
+                        </div>
+                        <button class="download-btn" data-level="extreme" disabled>
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                                <polyline points="7 10 12 15 17 10"></polyline>
+                                <line x1="12" y1="15" x2="12" y2="3"></line>
+                            </svg>
+                            <span>下载</span>
+                        </button>
+                    </div>
+
+                    <!-- 适中压缩 -->
+                    <div class="download-card medium" data-level="medium">
+                        <div class="card-header">
+                            <span class="level-badge">适中</span>
+                            <span class="level-desc">平衡质量</span>
+                        </div>
+                        <div class="card-stats">
+                            <span id="medium-size" class="compressed-size">--</span>
+                            <span id="medium-reduction" class="reduction">减少 --%</span>
+                        </div>
+                        <button class="download-btn" data-level="medium" disabled>
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                                <polyline points="7 10 12 15 17 10"></polyline>
+                                <line x1="12" y1="15" x2="12" y2="3"></line>
+                            </svg>
+                            <span>下载</span>
+                        </button>
+                    </div>
+
+                    <!-- 基础压缩 -->
+                    <div class="download-card basic" data-level="basic">
+                        <div class="card-header">
+                            <span class="level-badge">基础</span>
+                            <span class="level-desc">高清质量</span>
+                        </div>
+                        <div class="card-stats">
+                            <span id="basic-size" class="compressed-size">--</span>
+                            <span id="basic-reduction" class="reduction">减少 --%</span>
+                        </div>
+                        <button class="download-btn" data-level="basic" disabled>
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                                <polyline points="7 10 12 15 17 10"></polyline>
+                                <line x1="12" y1="15" x2="12" y2="3"></line>
+                            </svg>
+                            <span>下载</span>
+                        </button>
+                    </div>
+                </div>
+
+                <button id="new-file-btn" class="new-file-btn">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <line x1="12" y1="5" x2="12" y2="19"></line>
+                        <line x1="5" y1="12" x2="19" y2="12"></line>
+                    </svg>
+                    <span>压缩新文件</span>
+                </button>
+            </section>
+
+            <!-- 错误提示 -->
+            <div id="error-toast" class="error-toast hidden">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <circle cx="12" cy="12" r="10"></circle>
+                    <line x1="12" y1="8" x2="12" y2="12"></line>
+                    <line x1="12" y1="16" x2="12.01" y2="16"></line>
+                </svg>
+                <span id="error-message">发生错误</span>
+            </div>
+        </main>
+
+        <footer class="footer">
+            <p>DocCompress &copy; 2025 | 您的文件安全且私密处理</p>
+        </footer>
+    </div>
+
+    <script src="script.js"></script>
+</body>
+</html>
+
