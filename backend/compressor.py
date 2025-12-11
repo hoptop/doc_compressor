@@ -87,15 +87,25 @@ def compress_pdf(input_path: str, output_path: str, level: CompressionLevel) -> 
     Returns:
         是否成功
     """
+    config = COMPRESSION_LEVELS[level]
+    
     try:
         doc = fitz.open(input_path)
+        
+        # 收集所有需要处理的图片 xref（避免重复处理）
+        processed_xrefs = set()
         
         for page_num in range(len(doc)):
             page = doc[page_num]
             image_list = page.get_images(full=True)
             
-            for img_index, img in enumerate(image_list):
+            for img in image_list:
                 xref = img[0]
+                
+                # 避免重复处理同一图片
+                if xref in processed_xrefs:
+                    continue
+                processed_xrefs.add(xref)
                 
                 try:
                     # 提取图片
@@ -104,28 +114,64 @@ def compress_pdf(input_path: str, output_path: str, level: CompressionLevel) -> 
                         continue
                     
                     image_bytes = base_image["image"]
-                    image_ext = base_image["ext"]
+                    width = base_image["width"]
+                    height = base_image["height"]
                     
-                    # 压缩图片
-                    compressed_bytes = compress_image(image_bytes, level, image_ext.upper())
+                    # 使用 Pillow 打开并压缩图片
+                    try:
+                        img_pil = Image.open(io.BytesIO(image_bytes))
+                    except Exception:
+                        continue
                     
-                    # 替换图片
-                    # 创建一个新的图片对象
-                    img_rect = page.get_image_rects(xref)
-                    if img_rect:
-                        # 使用 pixmap 方式替换
-                        pix = fitz.Pixmap(compressed_bytes)
-                        if pix.n > 4:  # CMYK
-                            pix = fitz.Pixmap(fitz.csRGB, pix)
-                        
-                        # 更新图片
-                        doc._updateStream(xref, compressed_bytes)
-                        
-                except Exception:
-                    # 跳过无法处理的图片
+                    # 转换为 RGB 模式
+                    if img_pil.mode in ("RGBA", "P", "LA"):
+                        # 有透明通道的转为 RGB（白色背景）
+                        background = Image.new("RGB", img_pil.size, (255, 255, 255))
+                        if img_pil.mode == "P":
+                            img_pil = img_pil.convert("RGBA")
+                        if img_pil.mode in ("RGBA", "LA"):
+                            background.paste(img_pil, mask=img_pil.split()[-1])
+                            img_pil = background
+                        else:
+                            img_pil = img_pil.convert("RGB")
+                    elif img_pil.mode != "RGB":
+                        img_pil = img_pil.convert("RGB")
+                    
+                    # 按配置缩放图片
+                    max_size = config["max_size"]
+                    if img_pil.width > max_size or img_pil.height > max_size:
+                        ratio = min(max_size / img_pil.width, max_size / img_pil.height)
+                        new_size = (int(img_pil.width * ratio), int(img_pil.height * ratio))
+                        img_pil = img_pil.resize(new_size, Image.Resampling.LANCZOS)
+                    
+                    # 压缩为 JPEG
+                    output_buffer = io.BytesIO()
+                    img_pil.save(output_buffer, format="JPEG", quality=config["quality"], optimize=True)
+                    compressed_bytes = output_buffer.getvalue()
+                    
+                    # 只有在压缩后更小时才替换
+                    if len(compressed_bytes) >= len(image_bytes):
+                        continue
+                    
+                    # 使用 PyMuPDF 的正确方式替换图片
+                    # 创建新的 pixmap
+                    new_pix = fitz.Pixmap(io.BytesIO(compressed_bytes))
+                    
+                    # 获取该图片在各页面上的位置并替换
+                    for pn in range(len(doc)):
+                        p = doc[pn]
+                        for img_info in p.get_images(full=True):
+                            if img_info[0] == xref:
+                                rects = p.get_image_rects(xref)
+                                for rect in rects:
+                                    # 删除原图片并插入新图片
+                                    p.insert_image(rect, pixmap=new_pix)
+                    
+                except Exception as e:
+                    print(f"Warning: Failed to compress image xref={xref}: {e}")
                     continue
         
-        # 保存压缩后的 PDF
+        # 保存压缩后的 PDF（garbage=4 删除未使用的对象）
         doc.save(output_path, garbage=4, deflate=True, clean=True)
         doc.close()
         return True
