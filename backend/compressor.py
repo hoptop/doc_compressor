@@ -157,13 +157,30 @@ def compress_pdf(input_path: str, output_path: str, level: CompressionLevel) -> 
                     if len(compressed_bytes) >= len(image_bytes):
                         continue
                     
-                    # 更新图片流和所有必要的元数据
-                    doc.xref_set_key(xref, "Filter", "/DCTDecode")
-                    doc.xref_set_key(xref, "ColorSpace", "/DeviceRGB")
-                    doc.xref_set_key(xref, "Width", str(new_width))
-                    doc.xref_set_key(xref, "Height", str(new_height))
-                    doc.xref_set_key(xref, "BitsPerComponent", "8")
-                    doc.update_stream(xref, compressed_bytes)
+                    # --- 使用 PyMuPDF 高层 API 替换图片 (方案 A) ---
+                    try:
+                        if hasattr(page, "replace_image"):
+                            # 1.23+ API，可直接替换并自动更新元数据
+                            page.replace_image(xref, stream=compressed_bytes)
+                        else:
+                            # 旧版本回退: 删除旧图 -> 插入新图
+                            rects = page.get_image_rects(xref)
+                            page.delete_image(xref)
+                            for rect in rects:
+                                page.insert_image(rect, stream=compressed_bytes, overlay=False)
+                    except Exception as rep_err:
+                        # 回退到低级接口 (极端情况)
+                        try:
+                            for key in ("DecodeParms", "SMask", "Mask"):
+                                doc.xref_del_key(xref, key)
+                            doc.xref_set_key(xref, "Filter", "/DCTDecode")
+                            doc.xref_set_key(xref, "ColorSpace", "/DeviceRGB")
+                            doc.xref_set_key(xref, "BitsPerComponent", "8")
+                            doc.update_stream(xref, compressed_bytes)
+                        except Exception:
+                            print(f"replace_image failed and low-level fallback also failed: {rep_err}")
+                            continue
+                    # --- 结束替换 ---
                     
                 except Exception as e:
                     print(f"Warning: Failed to compress image xref={xref}: {e}")
