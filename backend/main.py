@@ -17,20 +17,17 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 
 from compressor import compress_document
+from database import verify_user
 
 # 应用配置
 TEMP_DIR = Path(__file__).parent / "temp"
 FRONTEND_DIR = Path(__file__).parent.parent / "frontend"
-ACCOUNT_FILE = Path(__file__).parent.parent / "account.txt"
 ALLOWED_EXTENSIONS = {".pdf", ".docx"}
 MAX_FILE_SIZE = 200 * 1024 * 1024  # 200MB
 TASK_EXPIRE_MINUTES = 30
 
 # HTTP Basic Authentication
 security = HTTPBasic()
-
-# 账户存储
-_accounts: Optional[Dict[str, str]] = None
 
 # 确保临时目录存在
 TEMP_DIR.mkdir(exist_ok=True)
@@ -39,52 +36,9 @@ TEMP_DIR.mkdir(exist_ok=True)
 tasks: Dict[str, Dict[str, Any]] = {}
 
 
-def load_accounts() -> Dict[str, str]:
-    """从 account.txt 文件加载账户信息"""
-    global _accounts
-    
-    if _accounts is not None:
-        return _accounts
-    
-    _accounts = {}
-    
-    if not ACCOUNT_FILE.exists():
-        raise FileNotFoundError(f"账户文件不存在: {ACCOUNT_FILE}")
-    
-    try:
-        with open(ACCOUNT_FILE, 'r', encoding='utf-8') as f:
-            for line in f:
-                line = line.strip()
-                if not line or line.startswith('#'):
-                    continue
-                
-                parts = line.split(',', 1)
-                if len(parts) == 2:
-                    username = parts[0].strip()
-                    password = parts[1].strip()
-                    if username and password:
-                        _accounts[username] = password
-    except Exception as e:
-        raise RuntimeError(f"读取账户文件失败: {e}")
-    
-    if not _accounts:
-        raise ValueError("账户文件中没有有效的账户信息")
-    
-    return _accounts
-
-
 def verify_credentials(credentials: HTTPBasicCredentials = Depends(security)) -> str:
-    """验证用户凭证"""
-    accounts = load_accounts()
-    
-    if credentials.username not in accounts:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="用户名或密码错误",
-            headers={"WWW-Authenticate": "Basic"},
-        )
-    
-    if accounts[credentials.username] != credentials.password:
+    """验证用户凭证（使用SQLite数据库）"""
+    if not verify_user(credentials.username, credentials.password):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="用户名或密码错误",
