@@ -6,6 +6,8 @@ import base64
 import hashlib
 import hmac
 import os
+import secrets
+import sqlite3
 import uuid
 import shutil
 import asyncio
@@ -23,10 +25,11 @@ from compressor import compress_document
 # 应用配置
 TEMP_DIR = Path(__file__).parent / "temp"
 FRONTEND_DIR = Path(__file__).parent.parent / "frontend"
-ACCOUNT_FILE = Path(__file__).parent.parent / "account.txt"
+DB_PATH = Path(__file__).parent / "users.db"
 SESSION_COOKIE_NAME = "doccompressor_session"
 SESSION_MAX_AGE_SECONDS = 7 * 24 * 60 * 60  # 7 days
 SESSION_SECRET = os.environ.get("DOC_COMPRESSOR_SECRET", "change-me-in-env")
+PASSWORD_ITERATIONS = int(os.environ.get("DOC_COMPRESSOR_PBKDF2_ITERATIONS", "200000"))
 ALLOWED_EXTENSIONS = {".pdf", ".docx"}
 MAX_FILE_SIZE = 200 * 1024 * 1024  # 200MB
 TASK_EXPIRE_MINUTES = 30
@@ -44,59 +47,111 @@ app = FastAPI(
     version="1.0.0"
 )
 
-# ----------- Access Restriction Middleware (HTTP Basic Auth) -----------
-class AccountStore:
-    def __init__(self, account_file: Path):
-        self._account_file = account_file
-        self._cached_mtime: Optional[float] = None
-        self._accounts: Dict[str, str] = {}
+# ----------- Access Restriction Middleware (SQLite Users + Cookie Session) -----------
+def _db_connect() -> sqlite3.Connection:
+    con = sqlite3.connect(str(DB_PATH))
+    con.row_factory = sqlite3.Row
+    return con
 
-    def _parse_accounts(self, content: str) -> Dict[str, str]:
-        accounts: Dict[str, str] = {}
-        for raw_line in content.splitlines():
-            line = raw_line.strip()
-            if not line or line.startswith("#"):
-                continue
-            if "," not in line:
-                continue
-            username, password = line.split(",", 1)
-            username = username.strip()
-            password = password.strip()
-            if not username:
-                continue
-            accounts[username] = password
-        return accounts
 
-    def load_if_needed(self) -> None:
-        try:
-            stat = self._account_file.stat()
-        except FileNotFoundError:
-            # Fail closed: no account file -> no one can access
-            self._accounts = {}
-            self._cached_mtime = None
-            return
+def _ensure_users_schema() -> None:
+    """
+    Ensure DB and table exist. Also add v2 password hash columns for secure storage.
+    Keeps legacy `password` column for backward compatibility.
+    """
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    con = _db_connect()
+    try:
+        con.execute(
+            """
+            CREATE TABLE IF NOT EXISTS users (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                username TEXT UNIQUE NOT NULL,
+                password TEXT NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+            """
+        )
+        cols = {row["name"] for row in con.execute("PRAGMA table_info(users)").fetchall()}
+        # v2 secure columns
+        if "password_hash" not in cols:
+            con.execute("ALTER TABLE users ADD COLUMN password_hash TEXT")
+        if "salt" not in cols:
+            con.execute("ALTER TABLE users ADD COLUMN salt TEXT")
+        if "iterations" not in cols:
+            con.execute("ALTER TABLE users ADD COLUMN iterations INTEGER")
+        if "algo" not in cols:
+            con.execute("ALTER TABLE users ADD COLUMN algo TEXT")
+        con.commit()
+    finally:
+        con.close()
 
-        mtime = stat.st_mtime
-        if self._cached_mtime is not None and mtime == self._cached_mtime:
-            return
 
-        content = self._account_file.read_text(encoding="utf-8", errors="replace")
-        self._accounts = self._parse_accounts(content)
-        self._cached_mtime = mtime
+def _has_any_users() -> bool:
+    _ensure_users_schema()
+    con = _db_connect()
+    try:
+        row = con.execute("SELECT 1 FROM users LIMIT 1").fetchone()
+        return row is not None
+    finally:
+        con.close()
 
-    def has_any_accounts(self) -> bool:
-        self.load_if_needed()
-        return bool(self._accounts)
 
-    def verify(self, username: str, password: str) -> bool:
-        self.load_if_needed()
-        expected = self._accounts.get(username)
-        if expected is None:
+def _pbkdf2_hash(password: str, salt: bytes, iterations: int) -> bytes:
+    return hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, iterations)
+
+
+def _verify_user_password(username: str, password: str) -> bool:
+    """
+    Verify against users table.
+    - Prefer v2 PBKDF2 columns if present
+    - Fallback to legacy plaintext `password`
+    - Auto-migrate legacy plaintext to PBKDF2 on successful login
+    """
+    _ensure_users_schema()
+    con = _db_connect()
+    try:
+        row = con.execute(
+            "SELECT id, username, password, password_hash, salt, iterations, algo FROM users WHERE username = ?",
+            (username,),
+        ).fetchone()
+        if row is None:
             return False
-        return hmac.compare_digest(expected, password)
 
+        # v2
+        if row["password_hash"] and row["salt"] and row["iterations"]:
+            if (row["algo"] or "pbkdf2_sha256") != "pbkdf2_sha256":
+                return False
+            salt = _b64url_decode(str(row["salt"]))
+            if not salt:
+                return False
+            expected = _b64url_decode(str(row["password_hash"]))
+            if not expected:
+                return False
+            actual = _pbkdf2_hash(password, salt, int(row["iterations"]))
+            return hmac.compare_digest(actual, expected)
 
-account_store = AccountStore(ACCOUNT_FILE)
+        # legacy plaintext
+        legacy_ok = hmac.compare_digest(str(row["password"]), password)
+        if not legacy_ok:
+            return False
+
+        # Auto-migrate to v2 (keep legacy password non-null but blank it)
+        salt = secrets.token_bytes(16)
+        iters = PASSWORD_ITERATIONS
+        pwd_hash = _pbkdf2_hash(password, salt, iters)
+        con.execute(
+            """
+            UPDATE users
+            SET password = ?, password_hash = ?, salt = ?, iterations = ?, algo = ?
+            WHERE id = ?
+            """,
+            ("", _b64url_encode(pwd_hash), _b64url_encode(salt), iters, "pbkdf2_sha256", int(row["id"])),
+        )
+        con.commit()
+        return True
+    finally:
+        con.close()
 
 def _b64url_encode(data: bytes) -> str:
     return base64.urlsafe_b64encode(data).decode("ascii").rstrip("=")
@@ -201,11 +256,11 @@ async def access_restriction_middleware(request: Request, call_next):
     if request.url.path in ("/health", "/login", "/logout"):
         return await call_next(request)
 
-    # If account file is missing/empty, fail closed with a clear error.
-    if not account_store.has_any_accounts():
+    # If DB has no users, fail closed with a clear error.
+    if not _has_any_users():
         return JSONResponse(
             status_code=503,
-            content={"detail": "账号配置缺失或为空：请在项目根目录创建 account.txt（用户名,密码 每行一条）"},
+            content={"detail": "用户数据库为空：请使用 backend/create_user.py 创建用户"},
         )
 
     # 1) Cookie session
@@ -219,7 +274,7 @@ async def access_restriction_middleware(request: Request, call_next):
     creds = _parse_basic_auth(request.headers.get("Authorization"))
     if creds is not None:
         username, password = creds
-        if account_store.verify(username, password):
+        if _verify_user_password(username, password):
             return await call_next(request)
 
     return _unauthorized_response(request)
@@ -535,7 +590,7 @@ async def login_page(request: Request, next: str = "/"):
             <button type="submit">登录并继续</button>
           </div>
         </form>
-        <div class="hint">账号来自项目根目录 <code>account.txt</code></div>
+        <div class="hint">账号由 <code>SQLite users.db</code> 管理（使用 <code>backend/create_user.py</code> 创建）</div>
       </div>
     </div>
     <script>
@@ -556,14 +611,14 @@ async def login_action(request: Request):
     password = str(form.get("password") or "").strip()
     next_url = str(form.get("next") or "/").strip() or "/"
 
-    # Fail closed if no accounts configured
-    if not account_store.has_any_accounts():
+    # Fail closed if no users configured
+    if not _has_any_users():
         return JSONResponse(
             status_code=503,
-            content={"detail": "账号配置缺失或为空：请在项目根目录创建 account.txt（用户名,密码 每行一条）"},
+            content={"detail": "用户数据库为空：请使用 backend/create_user.py 创建用户"},
         )
 
-    if not account_store.verify(username, password):
+    if not _verify_user_password(username, password):
         return RedirectResponse(url=f"/login?error=1&next={next_url}", status_code=302)
 
     exp = int(datetime.now().timestamp()) + SESSION_MAX_AGE_SECONDS

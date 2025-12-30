@@ -48,10 +48,7 @@ uvicorn main:app --host 0.0.0.0 --port 8000 --reload
 
 ## 访问限制（登录认证）
 
-项目根目录的 `account.txt` 用于配置访问账号（纯文本，每行一条，逗号分隔）：
-
-- 格式：`username,password`
-- 示例：`gzdlab,gzdlab123`
+用户账号存储在 **SQLite3** 数据库 `backend/users.db` 中，通过脚本创建/更新用户。
 
 服务已启用 **登录页 + Cookie 会话**（并保留 `curl` 可用的 Basic Auth 兼容）：
 
@@ -65,6 +62,18 @@ curl -u gzdlab:gzdlab123 http://localhost:8000/health
 
 ```bash
 curl -u gzdlab:gzdlab123 -F "file=@/path/to/test.pdf" http://localhost:8000/upload
+```
+
+### 创建用户（SQLite）
+
+```bash
+python backend/create_user.py --username gzdlab --password gzdlab123
+```
+
+如果用户已存在并需要改密码：
+
+```bash
+python backend/create_user.py --username gzdlab --password newpass --update
 ```
 
 ### 安全配置（推荐）
