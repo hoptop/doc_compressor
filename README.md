@@ -46,6 +46,35 @@ uvicorn main:app --host 0.0.0.0 --port 8000 --reload
 
 打开浏览器访问: http://localhost:8000
 
+## 访问限制（登录认证）
+
+项目根目录的 `account.txt` 用于配置访问账号（纯文本，每行一条，逗号分隔）：
+
+- 格式：`username,password`
+- 示例：`gzdlab,gzdlab123`
+
+服务已启用 **登录页 + Cookie 会话**（并保留 `curl` 可用的 Basic Auth 兼容）：
+
+- 浏览器访问 `http://localhost:8000` 会自动跳转到 `/login` 登录页
+- 登录后会写入 HttpOnly Cookie（前端无需改动）
+- 命令行调用 API（可选，使用 Basic Auth）：
+
+```bash
+curl -u gzdlab:gzdlab123 http://localhost:8000/health
+```
+
+```bash
+curl -u gzdlab:gzdlab123 -F "file=@/path/to/test.pdf" http://localhost:8000/upload
+```
+
+### 安全配置（推荐）
+
+请设置环境变量 `DOC_COMPRESSOR_SECRET` 用于签名会话 Cookie，例如：
+
+```bash
+export DOC_COMPRESSOR_SECRET='please-change-to-a-long-random-string'
+```
+
 ## 项目结构
 
 ```
